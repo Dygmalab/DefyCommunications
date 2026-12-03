@@ -75,6 +75,8 @@ enum class Connection_status
     STATE_BLE_FAILED,
     STATE_BLE_REENABLE,
 
+    STATE_BLE_FORCE_SET_WAIT,
+
     STATE_RESET_NEEDED,
 
 }conn_state;
@@ -368,16 +370,19 @@ INLINE bool _mode_ble_resolve( void )
     bool isRFMode;
 
 /*
- * NOTE: The Forced BLE is now set when the actual connection mode is not known yet and thus can trigger the Forced BLE
- *       mode without storing the flag in the BleManager memory and restarting the system. After the approach is approved,
- *       remove the commented force_ble_get condition and clean the code.
+ * NOTE: The Forced BLE is now only SET once and remains SET until the restart of the Neuron.
  */
 
+    if( forced_ble_flag == false )
+    {
+        forced_ble_flag = BleManager.force_ble_get();
+    }
+
     /* Check if the BLE is being forced */
-//    if( BleManager.force_ble_get() == true )
-//    {
-//        return true;
-//    }
+    if( forced_ble_flag == true )
+    {
+        return true;
+    }
 
     /* Check if the keyboard is wireless */
     if( FirmwareVersion.keyboard_is_wireless() == false )
@@ -389,12 +394,6 @@ INLINE bool _mode_ble_resolve( void )
     if( usb_check_connection() == true )
     {
         return false;
-    }
-
-    /* Check if the BLE is being forced */
-    if( forced_ble_flag == true )
-    {
-        return true;
     }
 
     /* Check if the USB connection timer has expired */
@@ -638,6 +637,16 @@ INLINE void _state_ble_reenable( void )
     _state_set( Connection_status::STATE_BLE_ENABLE_WAIT );
 }
 
+INLINE void _state_ble_force_set_wait( void )
+{
+    if( BleConfig.cfg_is_busy() == true )
+    {
+        return;
+    }
+
+    _state_set( Connection_status::STATE_RESET_NEEDED );
+}
+
 INLINE void _state_reset_needed( void )
 {
     /* Restart the device */
@@ -708,6 +717,12 @@ void connection_state_machine ()
 
             break;
 
+        case Connection_status::STATE_BLE_FORCE_SET_WAIT:
+
+            _state_ble_force_set_wait();
+
+            break;
+
         case Connection_status::STATE_RESET_NEEDED:
 
             _state_reset_needed();
@@ -726,18 +741,29 @@ void connection_state_machine ()
 /*                Keyboard Interface                */
 /****************************************************/
 
-static INLINE kbdapi_event_result_t kbdif_key_event_mode_unknown_process( kbdapi_key_t * p_key )
+static INLINE bool kbdapi_bluetooth_pairing_requested( kbdapi_key_t * p_key )
 {
     /* Accepting the Bluetooth pairing key when it is toggled on. */
     if ( p_key->type != KBDAPI_KEY_TYPE_BLUETOOTH_PAIRING || p_key->toggled_on == false )
     {
-        return KBDAPI_EVENT_RESULT_IGNORED;  /* The key is ignored */
+        return false;
     }
 
     /* Check if the keyboard is wireless */
     if( FirmwareVersion.keyboard_is_wireless() == false )
     {
         /* The keyboard is not wireless - The BLE is not allowed */
+        return false;
+    }
+
+    /* The Bluetooth pairing was requested successfully */
+    return true;
+}
+
+static INLINE kbdapi_event_result_t kbdif_key_event_mode_unknown_process( kbdapi_key_t * p_key )
+{
+    if( kbdapi_bluetooth_pairing_requested( p_key ) == false )
+    {
         return KBDAPI_EVENT_RESULT_IGNORED;  /* The key is ignored */
     }
 
@@ -748,10 +774,20 @@ static INLINE kbdapi_event_result_t kbdif_key_event_mode_unknown_process( kbdapi
 
     _state_ble_enable_set();
 
-//    /* The Bluetooth pairing key was pressed while in the Unknown connection mode. Prepare the Forced BLE mode and restart system. */
-//    BleManager.force_ble_set( true );
-//
-//    _state_set( Connection_status::STATE_BLE_FORCE_SYSTEM_RESET );
+    return KBDAPI_EVENT_RESULT_CONSUMED;
+}
+
+static INLINE kbdapi_event_result_t kbdif_key_event_mode_usb_process( kbdapi_key_t * p_key )
+{
+    if( kbdapi_bluetooth_pairing_requested( p_key ) == false )
+    {
+        return KBDAPI_EVENT_RESULT_IGNORED;  /* The key is ignored */
+    }
+
+    /* The Bluetooth pairing key was pressed while in the USB connection mode. Prepare the Forced BLE mode and restart system. */
+    BleManager.force_ble_set( true );
+
+    _state_set( Connection_status::STATE_BLE_FORCE_SET_WAIT );
 
     return KBDAPI_EVENT_RESULT_CONSUMED;
 }
@@ -783,7 +819,7 @@ static kbdapi_event_result_t kbdif_key_event_callback( void * p_instance, kbdapi
 
         case Connection_mode::CONN_MODE_USB:
 
-            /* Currently no key action in the USB mode */
+            kbdapi_event_result = kbdif_key_event_mode_usb_process( p_key );
 
             break;
 
