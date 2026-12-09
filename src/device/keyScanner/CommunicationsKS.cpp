@@ -348,6 +348,8 @@ void Communications::init()
           DBG_PRINTF_TRACE("Layer0 LED[0]: palette_idx=%d, color r=%d g=%d b=%d", 
                            palette_idx, LEDManagement::palette[palette_idx].r, 
                            LEDManagement::palette[palette_idx].g, LEDManagement::palette[palette_idx].b);
+
+          UNUSED( palette_idx );
         }
         
         // Clear the flag when we finish receiving the last layer
