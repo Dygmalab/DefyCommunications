@@ -264,11 +264,6 @@ void usb_disable( void )
 //    RawHID.flush();
 }
 
-/*
- * This function is called when the USB is connected or disconnected.
- * For the moment it only logs the event.
- * We will use it to decide if we send the disconnect message to the host. Or not.
- */
 bool usb_check_connection()
 {
     return  tud_ready();
