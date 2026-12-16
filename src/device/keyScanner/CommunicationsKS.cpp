@@ -364,7 +364,8 @@ void Communications::init()
 
     uint8_t layerIndex = p.data[0];
     //DBG_PRINTF_TRACE("Received LAYER_UNDERGLOW_COLORS from %i %i", p.header.device, layerIndex);
-    if (layerIndex < LEDManagement::layers.size()) {
+    // Ensure the layers vector has enough capacity for this layer index
+    if (layerIndex >= LEDManagement::layers.size()) {
       LEDManagement::layers.emplace_back();
     }
     union PaletteJoiner {
